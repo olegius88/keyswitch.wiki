@@ -4,21 +4,22 @@
 
 | Платформа | Перехват и набор | Раскладка | Окно настроек | Трей | Автозапуск |
 | --- | --- | --- | --- | --- | --- |
-| Linux (X11) | XRecord — чтение клавиш, XTEST — набор ([x11_backend.py](https://github.com/olegius88/keyswitch/blob/main/src/keyswitch/x11_backend.py)) | XKB | GTK4/Libadwaita | StatusNotifierItem и DBusMenu | `~/.config/autostart/*.desktop` |
-| Windows 10/11 (x64, ARM64, x86) | `WH_KEYBOARD_LL` и `SendInput` ([windows_backend.py](https://github.com/olegius88/keyswitch/blob/main/src/keyswitch/windows_backend.py), [windows_native.py](https://github.com/olegius88/keyswitch/blob/main/src/keyswitch/windows_native.py)) | `WM_INPUTLANGCHANGEREQUEST` | Tk (`desktop_ui.py`) | Нативный значок Win32 | Ключ `Run` текущего пользователя |
-| macOS 13+ (Apple Silicon, Intel) | Quartz `CGEventTap` и `CGEventPost` ([macos_backend.py](https://github.com/olegius88/keyswitch/blob/main/src/keyswitch/macos_backend.py)) | TIS | Tk (`desktop_ui.py`) | Строка меню | `~/Library/LaunchAgents/*.plist` |
+| Linux, X11 | XRecord — чтение клавиш, XTEST — набор ([x11_backend.rs](https://github.com/olegius88/keyswitch/blob/main/crates/ks-linux/src/x11_backend.rs)) | XKB | GTK 4 и libadwaita | StatusNotifierItem и DBusMenu | `~/.config/autostart/*.desktop` |
+| Linux, Wayland (GNOME Shell, KDE Plasma 6, sway) | Захват evdev и виртуальная клавиатура uinput в отдельном процессе ([wayland_backend.rs](https://github.com/olegius88/keyswitch/blob/main/crates/ks-linux/src/wayland_backend.rs), [wayland_helper.rs](https://github.com/olegius88/keyswitch/blob/main/crates/ks-linux/src/wayland_helper.rs)) | Расширение GNOME Shell, служба раскладок KDE, IPC sway | GTK 4 и libadwaita | StatusNotifierItem и DBusMenu | `~/.config/autostart/*.desktop` |
+| Windows 10/11 (x64, ARM64, x86) | `WH_KEYBOARD_LL` и `SendInput` ([windows_backend.rs](https://github.com/olegius88/keyswitch/blob/main/crates/ks-win/src/windows_backend.rs), [windows_native.rs](https://github.com/olegius88/keyswitch/blob/main/crates/ks-win/src/windows_native.rs)) | `WM_INPUTLANGCHANGEREQUEST` | Win32 | Нативный значок Win32 | Ключ `Run` текущего пользователя |
+| macOS 13+ (Apple Silicon, Intel) | Quartz `CGEventTap` и `CGEventPost` ([macos_backend.rs](https://github.com/olegius88/keyswitch/blob/main/crates/ks-mac/src/macos_backend.rs), [macos_native.rs](https://github.com/olegius88/keyswitch/blob/main/crates/ks-mac/src/macos_native.rs)) | TIS | AppKit | Строка меню | `~/Library/LaunchAgents/*.plist` |
 
 Особенности:
 
-- **Wayland** не поддерживается: в нативной сессии Wayland приложение показывает диагностическую ошибку.
-- **Windows x86.** На 32-битной Windows вызовы user32 и kernel32 и процедура перехвата должны идти по соглашению `__stdcall`. Поэтому привязки создаются через `stdcall_library()` и `hook_prototype()` из [windows_calls.py](https://github.com/olegius88/keyswitch/blob/main/src/keyswitch/windows_calls.py) (`WinDLL`/`WINFUNCTYPE`); на x64 и ARM64 соглашение одно.
+- **Wayland.** Доступ к клавиатурам один раз включает администратор (`sudo keyswitch --enable-wayland-input`), пакет его не даёт. В других композиторах (Hyprland, labwc, Wayfire) программа не может переключить раскладку и не запускается; диагностика это сообщает. Подробности — в разделе «Wayland» [README](https://github.com/olegius88/keyswitch/blob/main/README.md#wayland).
+- **Windows x86.** Обратные вызовы перехвата объявлены как `extern "system"`: на 32-битной Windows это соглашение `__stdcall`, на x64 и ARM64 соглашение одно. Сборку x86 проверяют на 64-битной Windows через WOW64: машины с 32-битной Windows в CI нет.
 - **Перехват в Windows** может задержать Enter и Tab до решения о слове. X11 этого не умеет.
 - **macOS.** Активный фильтр событий умеет удержать событие. Система сама отключает слишком медленный перехват и сообщает об этом, и бэкенд обязан включить его снова. Нужно разрешение «Универсальный доступ».
 - **Права администратора в Windows.** В окнах программ, запущенных с правами администратора, KeySwitch не видит клавиш, если сам не запущен так же.
 
 ## Обновления
 
-[updates.py](https://github.com/olegius88/keyswitch/blob/main/src/keyswitch/updates.py) ищет последний выпуск на GitHub через 30 секунд после запуска, затем каждые шесть часов. Проверки строгие:
+[crates/ks-updates/src/updates.rs](https://github.com/olegius88/keyswitch/blob/main/crates/ks-updates/src/updates.rs) ищет последний выпуск на GitHub через 30 секунд после запуска, затем каждые шесть часов. Проверки строгие:
 
 - выпуск не черновик и не предварительный;
 - тег вида `vX.Y.Z`;
@@ -26,107 +27,86 @@
 - SHA-256 из поля `digest` сходится со скачанным;
 - размер ограничен.
 
-Windows скачивает установщик **своей архитектуры** (x64, ARM64 или x86) и запускает его тихо. Ubuntu обновляется через APT. macOS автообновления пока не умеет.
+Сеть — через WinHTTP в Windows и системный `curl` в Linux и macOS. Windows скачивает установщик **своей архитектуры** (x64, ARM64 или x86 — та, под которую собрана программа, а не та, что у машины) и запускает его тихо. Ubuntu обновляется через APT, программа только сообщает о новой версии. macOS автообновления пока не умеет.
+
+## Профили сборки
+
+Профили объявлены в [Cargo.toml](https://github.com/olegius88/keyswitch/blob/main/Cargo.toml):
+
+| Профиль | Для чего | Как |
+| --- | --- | --- |
+| `release` | Пакеты | `opt-level = "s"`, полный LTO, одна единица кода, без символов: самый маленький код, который ещё достаточно быстр для одного нажатия за раз |
+| `parity` | Повторы и тесты выпуска | `opt-level = 3`, тонкий LTO, отладочные проверки и проверки переполнения включены, паника раскручивается |
+| `coverage` | Замер покрытия | Как `parity`, `opt-level = 2`, без LTO |
+| `train` | Обучение | Как `parity`, без отладочных проверок и проверок переполнения |
 
 ## Пакеты
 
-- **Debian** ([packaging/build-deb.sh](https://github.com/olegius88/keyswitch/blob/main/packaging/build-deb.sh)). Приложение компилируется Nuitka в нативный исполняемый файл: в `/usr/lib/keyswitch` нет `.py` и `.pyc`. Перед сборкой скрипт сам запускает проверки моделей (`verify_context_model.py`, `verify_boundary_v2.py`, `verify_prefix_model.py`, `verify_ortho_model.py` и другие). Пакет ставит источник APT и ключ как conffile. Результат проверяют `tools/verify-native-deb.sh`, `desktop-file-validate` и `lintian`.
-- **Windows** ([packaging/build-windows.ps1](https://github.com/olegius88/keyswitch/blob/main/packaging/build-windows.ps1)). Сборка Nuitka под архитектуру того Python, которым запущена сборка, затем переносимый ZIP и установщик Inno Setup ([packaging/windows/KeySwitch.iss](https://github.com/olegius88/keyswitch/blob/main/packaging/windows/KeySwitch.iss)). Скрипт сам проверяет размеры и схемы встраиваемых моделей своими пределами. Если меняется размер или состав ресурсов, эти пределы надо сверить с пределами Python, иначе сборка упадёт уже на теге. Выпуски Windows пока не подписаны сертификатом издателя; правила будущей подписи — в README, раздел «Политика подписи кода».
-- **macOS** ([packaging/build-macos.sh](https://github.com/olegius88/keyswitch/blob/main/packaging/build-macos.sh)). Бандл `KeySwitch.app`, подпись Developer ID с entitlements из `packaging/keyswitch.entitlements`, нотаризация `notarytool` и `stapler`. Сборка по тегу без сертификата отказывается публиковаться.
+- **Debian** ([packaging/build-rust-deb.sh](https://github.com/olegius88/keyswitch/blob/main/packaging/build-rust-deb.sh)): `packaging/build-rust-deb.sh dist`. Нужны файлы разработки GTK 4 (`libgtk-4-dev`, `libadwaita-1-dev`). Перед сборкой скрипт запускает `ks-train gates`: без улик моделей и с отвергнутой моделью пакета нет. Потом `cargo build --release -p ks-linux` и сборка пакета: один исполняемый файл `/usr/bin/keyswitch`, ресурсы в `/usr/lib/keyswitch/resources`, расширение GNOME Shell, правило udev для Wayland, man-страница, лицензии. Источник APT и ключ ставятся как conffile. Результат проверяет `ks-train deb-check --tree . <пакет>`: модели в пакете — те же байты, что в дереве, лицензии на месте, источник APT и ключ, программа запускается и загружает свою модель.
+- **Windows** ([packaging/build-rust.ps1](https://github.com/olegius88/keyswitch/blob/main/packaging/build-rust.ps1)): `packaging\build-rust.ps1 -Architecture x64|arm64|x86 [-OutputDirectory <папка>]`. Нужны Rust с целью MSVC нужной архитектуры и Inno Setup 6. Скрипт сверяет размер и SHA-256 списков слов с `model/intent_v1/config.json`, собирает `cargo build --release -p ks-win --target <цель>` со статической CRT (программе не нужен распространяемый пакет Visual C++), раскладывает `KeySwitch.exe` и `resources\` в `dist\KeySwitch`, запускает `--diagnose` и требует, чтобы загрузились все модели и UI Automation. Затем установщик Inno Setup ([packaging/windows/KeySwitch.iss](https://github.com/olegius88/keyswitch/blob/main/packaging/windows/KeySwitch.iss)) `KeySwitch-Setup-<версия>-<архитектура>.exe` и переносимый архив `KeySwitch-<версия>-windows-<архитектура>.zip`. Выпуски Windows пока не подписаны сертификатом издателя; правила будущей подписи — в README, раздел «Политика подписи кода».
+- **macOS** ([packaging/build-rust-macos.sh](https://github.com/olegius88/keyswitch/blob/main/packaging/build-rust-macos.sh)): `packaging/build-rust-macos.sh dist`, только на Mac. Сборка под macOS 13 и новее (`MACOSX_DEPLOYMENT_TARGET`), бандл `dist/macos-native/KeySwitch.app` и архив `KeySwitch-<версия>-macos-<архитектура>.zip`. Если задан `KEYSWITCH_SIGN_IDENTITY` (и при нужде `KEYSWITCH_SIGN_KEYCHAIN`), бандл подписывается Developer ID с hardened runtime. Без подписи бандл годится только для запуска на своей машине: неподписанный бандл теряет разрешение «Универсальный доступ» при каждом обновлении. Нотаризацию (`notarytool` и `stapler`) делает CI.
 
-Модели, словари и KSLM входят во все пакеты.
+Модели, словари и KSLM входят во все пакеты. Rust линкует зависимости статически, поэтому каждый пакет несёт их лицензии. Их пишет `ks-train licenses --tree .` в `packaging/third-party-licenses/` по `Cargo.lock`; `--verify` проверяет, что файлы не устарели.
+
+LogCourier собирается отдельно: `cargo build --release -p logcourier`, установщик Windows — [packaging/build-logcourier.ps1](https://github.com/olegius88/keyswitch/blob/main/packaging/build-logcourier.ps1).
 
 ## CI
 
-Три рабочих процесса в [.github/workflows](https://github.com/olegius88/keyswitch/tree/main/.github/workflows).
-
-### `tests.yml` — каждая ветка и PR
+Один рабочий процесс — [.github/workflows/ci.yml](https://github.com/olegius88/keyswitch/blob/main/.github/workflows/ci.yml) («CI and release»). Он запускается на каждый push в `main`, на теги `v*`, на PR в `main` и вручную.
 
 | Задача | Где | Что делает |
 | --- | --- | --- |
-| Tests under coverage, части 1 и 2 | Ubuntu 26.04 | Половина модулей каждая. Часть 1 ещё проверяет типы и гоняет X11 E2E, AT-SPI E2E и трей |
-| 100% branch coverage of both parts | Ubuntu | Объединяет покрытие частей и требует 100% |
-| Model evidence replay (context, ortho, boundary) | Ubuntu | Повтор доказательств моделей и запреты отклонённых линий |
-| Prefix engine replay | Ubuntu | Повтор движка с моделью префиксов |
-| Detector and intent-model quality gates | Ubuntu | Ворота детектора и строгий отчёт intent-модели |
-| Native Debian package | Ubuntu | Сборка Nuitka, проверка пакета, запуск собранного исполняемого файла |
-| Strict Win32 tests and E2E (x64, x86) | Windows Server 2025 | Строгие типы, тесты Win32 со 100% покрытием, сквозная проверка перехвата и `SendInput`; x86 — через WOW64 |
-| Native Windows installer (x64, x86) | Windows Server 2025 | ZIP, установщик, тихая установка для пользователя |
-| Probe on Windows ARM64 | Windows 11 ARM | То же на нативном ARM64; проба, прогон не роняет |
-| Test and build the native macOS application | macOS 26 (arm64 и Intel) | Типы, тесты, подпись, бандл, запуск и диагностика |
+| `tests` | `ubuntu-24.04` | На теге — проверка, что тег называет версию из `Cargo.toml`. Тесты крейтов, которым не нужен рабочий стол; трассы движка (`cargo test --release -p ks-replay`); тесты тренера и повторы моделей из файлов репозитория (`boundary`/`ortho`/`intent --verify`, `archive`, `gates`, `licenses --verify`, `retired ... --replay`, сверка квитанций intent-модели с файлами в `model/intent_v1`); Clippy кода Windows для трёх архитектур и кода macOS |
+| `windows-installer` | `windows-2025` (x64, x86), `windows-11-vs2026-arm` (arm64) | Сборка на той архитектуре, для которой она: тихая установка, `--version`, `--smoke-ui`, запуск из распакованного архива, `e2e_windows` против установленной программы, удаление (программа и автозапуск должны исчезнуть), обновление поверх опубликованной 0.66.2 так, как это делает её механизм обновления, и проверка, что от 0.66.2 не осталось файлов |
+| `deb` | `ubuntu-24.04` | `cargo clippy --workspace --all-targets`, `cargo test -p ks-linux`, сборка пакета, `ks-train deb-check`, установка, `keyswitch --version` и `--diagnose` |
+| `linux-e2e` | `ubuntu-26.04` | `packaging/e2e.sh` с собранным пакетом. Образ новее, потому что GTK 4.14 образа сборки отдаёт через AT-SPI скрытое поле как обычный текст |
+| `macos` | `macos-26` (arm64), `macos-26-intel` (x86_64) | `cargo test -p ks-mac`, подпись Developer ID (если есть секреты), сборка бандла, запуск `--diagnose`, нотаризация и штамп |
+| `logcourier` | `ubuntu-24.04`, `windows-2025` | Clippy, тесты и сборка LogCourier |
+| `coverage` | `ubuntu-26.04`, `windows-2025`, `macos-15` | Замер покрытия каждой системы (см. [[Тесты и качество]]) |
+| `coverage-gate` | `ubuntu-24.04` | Объединяет отчёты и требует, чтобы каждая строка и ветвление программы выполнились |
+| `apt-repository` | `ubuntu-24.04`, только тег `vX.Y.Z` | Подписанный APT-репозиторий на GitHub Pages |
+| `publish` | `ubuntu-24.04`, только тег | Выпуск на GitHub со всеми файлами и `SHA256SUMS` |
 
-### `release.yml` — тег `vX.Y.Z`
-
-То же самое, плюс:
-
-- проверка, что тег совпадает с версией пакета;
-- полноценная сборка Windows ARM64 (не проба);
-- нотаризация macOS;
-- **публикация APT-репозитория** на GitHub Pages до создания выпуска;
-- **выпуск** на GitHub со всеми файлами и `SHA256SUMS`.
-
-Если публикация репозитория APT не удалась, выпуск не создаётся.
-
-### `logcourier.yml`
-
-Отдельное приложение LogCourier: `ruff`, `pytest` с покрытием, сборка и проверка замороженного приложения, на Windows — установщик. Запускается только при изменениях в `apps/logcourier/`.
+`apt-repository` и `publish` ждут всех остальных задач. Тег вида `vX.Y.Z-rcN` становится предварительным выпуском: проверка обновлений установленных программ его не видит, и APT-репозиторий не обновляется. Тег `vX.Y.Z` сначала обновляет APT-репозиторий, потом создаёт выпуск со статусом `latest`; если публикация репозитория не удалась, выпуск не создаётся.
 
 ## Выпуск
 
-Выпуск — одна команда, [tools/release.py](https://github.com/olegius88/keyswitch/blob/main/tools/release.py):
+Выпуск — одна команда, `ks-release` ([crates/ks-train/src/bin/ks-release.rs](https://github.com/olegius88/keyswitch/blob/main/crates/ks-train/src/bin/ks-release.rs)):
 
 ```bash
-python3 tools/release.py --version X.Y.Z --dry-run   # проверка подготовки, ничего не пишет
-python3 tools/release.py --version X.Y.Z
+cargo build --profile train -p ks-train
+target/train/ks-release --version X.Y.Z --dry-run   # проверка подготовки, ничего не пишет
+target/train/ks-release --version X.Y.Z --field-root <дерево с набором> --field-released <отчёты прошлого выпуска>
 ```
 
-Шаги (каждый повторяем, повторный запуск продолжает с места остановки):
+Другие параметры: `--candidate N` (тег `vX.Y.Z-rcN`, предварительный выпуск), `--skip-checks`, `--skip-ci`, `--remote` (по умолчанию `origin`), `--branch` (по умолчанию `main`), `--message-file` (своё сообщение коммита).
 
-1. **Проверка дерева:** ветка `main`, тег свободен.
-2. **Версия** вписывается в `pyproject.toml`, `src/keyswitch/__init__.py`, `packaging/keyswitch.1`, `tests/test_detector_engine_branches.py`, `README.md`, `README.en.md`. В README заменяются все вхождения прежней версии, поэтому исторические упоминания там нужно писать без номера текущей версии.
+Шаги (повторный запуск продолжает с места остановки):
+
+1. **Проверка дерева:** версия вида `X.Y.Z`, текущая ветка — `--branch`, тег не опубликован вместе с изменениями в дереве.
+2. **Версия** вписывается в `Cargo.toml`, `packaging/keyswitch.1`, `README.md` и `README.en.md`. В README заменяются все вхождения прежней версии, поэтому исторические упоминания там нужно писать без номера текущей версии.
 3. **CHANGELOG:** пункты из `## Unreleased` переносятся под заголовок версии с датой.
-4. **Заметки выпуска:** `RELEASE_NOTES.md` должен начинаться с `# KeySwitch X.Y.Z`, называть все публикуемые файлы и не переносить абзац или пункт списка на следующую строку — GitHub и окно обновления показывают каждый перевод строки.
-5. **Проверочный контур** — [tools/release_pipeline.py](https://github.com/olegius88/keyswitch/blob/main/tools/release_pipeline.py), профиль `release` (ниже).
-6. **Коммит** «Release KeySwitch X.Y.Z», тег, отправка.
-7. **Ожидание** рабочего процесса `release.yml`.
-8. **Проверка** опубликованного выпуска: все файлы на месте.
+4. **Заметки выпуска:** `RELEASE_NOTES.md` должен начинаться с `# KeySwitch X.Y.Z`, называть все девять публикуемых файлов и не переносить абзац или пункт списка на следующую строку — GitHub и окно обновления показывают каждый перевод строки. С `--dry-run` команда останавливается здесь.
+5. **Проверки** (ниже).
+6. **Коммит** «Release KeySwitch X.Y.Z» с пунктами CHANGELOG в теле, аннотированный тег, отправка ветки с тегом.
+7. **Ожидание** рабочего процесса «CI and release» на теге (до трёх часов).
+8. **Проверка** опубликованного выпуска: все девять файлов на месте.
 
-Пишет инструмент только механическую часть. Текст CHANGELOG и заметок выпуска пишется заранее, без них инструмент не запустится.
+Пишет инструмент только механическую часть. Текст CHANGELOG и заметок выпуска пишется заранее, без них инструмент не запустится. Уже отправленный тег или выпуск команда не откатывает.
 
-Отчёты движковых повторов хешируют все `src/keyswitch/*.py`, включая `__init__.py` с номером версии. Поэтому порядок такой:
+### Проверки выпуска
 
-1. поднять версию;
-2. пересобрать отчёты: `evaluate_boundary_engine.py --refresh-runtime` и `evaluate_prefix_engine.py --refresh-runtime`;
-3. запустить `release.py` — он увидит, что версия уже стоит, и продолжит.
+По порядку, до первой неудачи:
 
-Если ожидание сборок на GitHub не уложилось в срок (`gh timed out`), выпуск обычно всё равно публикуется. Проверить можно командой `gh release view vX.Y.Z` или повторным запуском `release.py`.
+1. `cargo test --profile parity` по крейтам ks-text, ks-lang, ks-context, ks-engine, ks-config, ks-replay, ks-train и logcourier;
+2. сборка тренера и `ks-train gates`;
+3. повторы моделей: `boundary --verify`, `ortho --verify`, `ortho --inputs`, `intent --verify`, строгая оценка intent-модели, `archive`, `retired boundary-v1|context-v2|ortho-v2|prefix-v1 --replay`;
+4. движковые повторы с пересборкой отчётов: `dbus-run-session -- ks-train engine boundary --refresh-runtime` и то же для `prefix` — отчёты зависят от исходников, поэтому их пересобирает сам выпуск, уже с новой версией;
+5. барьер набора пользователя (`field-gate`) против отчётов прошлого выпуска: без `--field-root` и `--field-released` выпуск не идёт;
+6. сборка пакета Debian, `ks-train deb-check` и `packaging/e2e.sh` с этим пакетом.
 
-### Проверочный контур
-
-`release_pipeline.py` запускает проверки отдельно от терминала, параллельно и с учётом памяти:
-
-```bash
-python3 tools/release_pipeline.py start --profile release     # в фоне
-python3 tools/release_pipeline.py status dist/release-pipeline/<прогон>
-python3 tools/release_pipeline.py wait dist/release-pipeline/<прогон>
-python3 tools/release_pipeline.py phases                       # таблица этапов
-```
-
-Профили:
-
-- `quick` — среда, входы моделей, типы, покрытие, ворота детектора, метаданные выпуска;
-- `app` — `quick` плюс строгий отчёт моделей, сквозные проверки X11 и трея, сборка и проверка пакета, запуск собранного приложения, барьер набора пользователя;
-- `release` — все этапы, включая повторы моделей.
-
-Устройство:
-
-- **Этапы.** У каждого есть срок, оценка памяти и, если нужно, «дорожка». Этапы, которые делят дисплей, идут по очереди; этапы, которые меряют задержки, идут в одиночку.
-- **Память.** Планировщик пускает этап, только если свободной памяти хватает с запасом.
-- **Повторное использование.** Строгий отчёт моделей и повторы берутся из прошлого прогона, если совпадают привязки и входы.
-- **Каталог прогона.** `dist/release-pipeline/<прогон>/` содержит `state.json` (живое состояние), журналы этапов в `phases/`, артефакты и в конце `SUMMARY.md`.
-
-Что проверяет каждый профиль и что делать после сбоя, подробно описано в [docs/verification.md](https://github.com/olegius88/keyswitch/blob/main/docs/verification.md).
+Что проверяет каждая команда, подробно описано в [docs/verification.md](https://github.com/olegius88/keyswitch/blob/main/docs/verification.md).
 
 ## APT-репозиторий
 
-Подписанный репозиторий на GitHub Pages собирают `tools/apt_repository.py` (`build`, `verify`) в задаче `apt-repository`. Источник (`packaging/debian/keyswitch.sources`) и ключ ставятся пакетом как conffile, ключ — в `/etc/apt/keyrings/`, чтобы `apt remove` без `purge` не ломал `apt update`. В пуле хранятся пять последних версий. Смена ключа проходит в два выпуска. Всё это — в [docs/apt-repository.md](https://github.com/olegius88/keyswitch/blob/main/docs/apt-repository.md).
+Подписанный репозиторий на GitHub Pages собирают `ks-train apt-build` и проверяет `ks-train apt-verify` в задаче `apt-repository`. Источник (`packaging/debian/keyswitch.sources`) и ключ ставятся пакетом как conffile, ключ — в `/etc/apt/keyrings/`, чтобы `apt remove` без `purge` не ломал `apt update`. В пуле хранятся пакеты пяти последних выпусков. Смена ключа проходит в два выпуска. Всё это — в [docs/apt-repository.md](https://github.com/olegius88/keyswitch/blob/main/docs/apt-repository.md).
