@@ -24,7 +24,7 @@ CI и сборка пакета вызывают её и так: `cargo run --re
 | `devchat --tree . --split dev\|test --directory <сообщения> --candidate <файл> --output <файл>` | Стенд переписки разработчиков с планками F1 и F3 |
 | `promote --tree . --candidate --prefix-candidate --corpus --report --released --devchat [--field-root] [--check-only]` | Все проверки, один раз запечатанный test, test переписки, установка пары и квитанция |
 | `verify --tree . [--evidence-only] [--report <файл>]` | Проверка квитанции установленной пары: числа и пороги пересчитываются |
-| `engine boundary\|prefix --tree . --verify\|--refresh-runtime\|--output <файл>` | Повторы моделей границ и префиксов на движке; `--refresh-runtime` пересобирает отчёт и кладёт прежний в историю |
+| `engine boundary\|prefix --tree . --verify\|--refresh-runtime\|--output <файл>` | Повторы моделей границ и префиксов на движке; `--refresh-runtime` пересобирает отчёт и кладёт прежний в историю под его хешем; если повтор дал тот же отчёт, ничего не меняется |
 
 Подробно — [[Обучение контекстной модели]] и [[Проверка и установка модели]].
 
@@ -60,7 +60,7 @@ CI и сборка пакета вызывают её и так: `cargo run --re
 
 | Команда | Что делает |
 | --- | --- |
-| `archive --tree .` | Сторожит файлы семейств, которые больше не обучаются (`boundary_v1`, `context_v1`, `context_v2`, `ortho_v2`) |
+| `archive --tree .` | Сторожит файлы семейств, которые больше не обучаются (`boundary_v1`, `context_v1`, `context_v2`, `ortho_v2`). Отчёт `model/boundary_v1/engine-regression.json` пересобирает каждый выпуск, поэтому он в запись не входит; новый файл в истории отчётов движка проходит, только если назван своим хешем (`<sha256>.json`) |
 | `retired boundary-v1\|context-v2\|ortho-v2\|prefix-v1 --tree . [--replay]` | Улики отвергнутой модели; с `--replay` — её новое обучение и тест, сравнение с замороженными файлами байт в байт |
 | `retired context-corpus --tree .` | Пересборка квитанции разбиения фраз |
 | `retired context-engine --tree . [--output <файл>]` | Три варианта context-v2 на сегодняшнем движке |
@@ -76,7 +76,7 @@ CI и сборка пакета вызывают её и так: `cargo run --re
 | `apt-verify --tree . --repository <папка> --expect-version <версия> [--public-key <файл>]` | Проверка готового репозитория так, как его читает установленная система |
 | `coverage-gate --tree . --report <отчёт>...` | Ворота покрытия по отчётам `cargo llvm-cov` с трёх систем |
 
-`ks-release --version X.Y.Z [--candidate N] [--dry-run] [--skip-checks] [--skip-ci] [--remote origin] [--branch main] [--field-root <дерево>] [--field-released <папка>] [--message-file <файл>]` — выпуск целиком, см. [[Сборка, CI и выпуск]].
+`ks-release --version X.Y.Z [--candidate N] [--dry-run] [--skip-checks] [--skip-ci] [--remote origin] [--branch main] [--field-root <дерево>] [--field-released <папка>] [--field-released-speller <папка>] [--message-file <файл>]` — выпуск целиком, см. [[Сборка, CI и выпуск]].
 
 ## Программы ks-replay
 

@@ -83,12 +83,12 @@ target/train/ks-release --version X.Y.Z --field-root <дерево с набор
 
 Шаги (повторный запуск продолжает с места остановки):
 
-1. **Проверка дерева:** версия вида `X.Y.Z`, текущая ветка — `--branch`, тег не опубликован вместе с изменениями в дереве.
+1. **Проверка дерева:** версия вида `X.Y.Z`, текущая ветка — `--branch`, тег не опубликован вместе с изменениями в дереве. В дереве нет изменений в файлах, которые выпуск не пишет сам: он пишет только версию, `CHANGELOG.md`, `Cargo.lock` и два отчёта движка с их историей. Всё остальное нужно закоммитить или убрать из дерева до запуска.
 2. **Версия** вписывается в `Cargo.toml`, `packaging/keyswitch.1`, `README.md` и `README.en.md`. В README заменяются все вхождения прежней версии, поэтому исторические упоминания там нужно писать без номера текущей версии.
-3. **CHANGELOG:** пункты из `## Unreleased` переносятся под заголовок версии с датой.
+3. **CHANGELOG:** пункты из `## Unreleased` переносятся под заголовок версии с местной датой. Если раздел версии уже есть, кандидат его не трогает, а выпуск ставит в заголовок день публикации.
 4. **Заметки выпуска:** `RELEASE_NOTES.md` должен начинаться с `# KeySwitch X.Y.Z`, называть все девять публикуемых файлов и не переносить абзац или пункт списка на следующую строку — GitHub и окно обновления показывают каждый перевод строки. С `--dry-run` команда останавливается здесь.
 5. **Проверки** (ниже).
-6. **Коммит** «Release KeySwitch X.Y.Z» с пунктами CHANGELOG в теле, аннотированный тег, отправка ветки с тегом.
+6. **Коммит** «Release KeySwitch X.Y.Z» с пунктами CHANGELOG в теле, если предыдущие шаги что-то изменили, аннотированный тег, отправка ветки с тегом. Если проверки изменили файлы, которые выпуск не пишет, команда останавливается до коммита.
 7. **Ожидание** рабочего процесса «CI and release» на теге (до трёх часов).
 8. **Проверка** опубликованного выпуска: все девять файлов на месте.
 
@@ -98,12 +98,13 @@ target/train/ks-release --version X.Y.Z --field-root <дерево с набор
 
 По порядку, до первой неудачи:
 
-1. `cargo test --profile parity` по крейтам ks-text, ks-lang, ks-context, ks-engine, ks-config, ks-replay, ks-train и logcourier;
-2. сборка тренера и `ks-train gates`;
-3. повторы моделей: `boundary --verify`, `ortho --verify`, `ortho --inputs`, `intent --verify`, строгая оценка intent-модели, `archive`, `retired boundary-v1|context-v2|ortho-v2|prefix-v1 --replay`;
-4. движковые повторы с пересборкой отчётов: `dbus-run-session -- ks-train engine boundary --refresh-runtime` и то же для `prefix` — отчёты зависят от исходников, поэтому их пересобирает сам выпуск, уже с новой версией;
-5. барьер набора пользователя (`field-gate`) против отчётов прошлого выпуска: без `--field-root` и `--field-released` выпуск не идёт;
-6. сборка пакета Debian, `ks-train deb-check` и `packaging/e2e.sh` с этим пакетом.
+1. сборка тренера;
+2. движковые повторы с пересборкой отчётов: `dbus-run-session -- ks-train engine boundary --refresh-runtime` и то же для `prefix`. Отчёты зависят от исходников, поэтому их пересобирает сам выпуск, и идёт это первым: все следующие проверки видят то дерево, которое будет закоммичено;
+3. `cargo test --profile parity` по крейтам ks-text, ks-lang, ks-context, ks-engine, ks-config, ks-replay, ks-train и logcourier;
+4. `ks-train gates`;
+5. повторы моделей: `boundary --verify`, `ortho --verify`, `ortho --inputs`, `intent --verify`, строгая оценка intent-модели, `archive`, `retired boundary-v1|context-v2|ortho-v2|prefix-v1 --replay`;
+6. барьер набора пользователя (`field-gate`) против отчётов прошлого выпуска, а с `--field-released-speller` ещё раз с Hunspell: без `--field-root` и `--field-released` выпуск не идёт;
+7. сборка пакета Debian, `ks-train deb-check` и `packaging/e2e.sh` с этим пакетом.
 
 Что проверяет каждая команда, подробно описано в [docs/verification.md](https://github.com/olegius88/keyswitch/blob/main/docs/verification.md).
 
